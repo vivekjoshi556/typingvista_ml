@@ -1,0 +1,53 @@
+PARTICIPANT_ID	TEST_SECTION_ID	SENTENCE	USER_INPUT	KEYSTROKE_ID	PRESS_TIME	RELEASE_TIME	LETTER	KEYCODE
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891207	1473275372512	1473275372663	SHIFT	16
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891214	1473275372583	1473275372703	W	87
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891219	1473275372759	1473275372903	a	65
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891226	1473275372831	1473275372975	s	83
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891231	1473275372943	1473275373079	 	32
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891236	1473275373127	1473275373255	w	87
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891246	1473275373231	1473275373431	o	79
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891249	1473275373367	1473275373503	n	78
+100001	1090979	Was wondering if you and Natalie connected?	Was wondering if you and Natalie connected?	51891253	1473275373495	1473275373559	d	68
+
+
+-> Idea:
+    - These are the rules of the editor I built:  
+
+-> Rules of Editor:
+    - Space separates words. If a user enters space 
+        - If there is atleast 1 non-whitespace character:
+            - Then the input till now will be taken as the word and will move to next word
+        - If all the chars till now are whitespaces:
+            - It will allow (actual word len + 1) chars and to move forward user will have to insert atleast 1 non-whitespace char.
+
+-> Errors:
+    - First task is to capture errors. Aything input key that doesn't match the current character is an error but there are few things to think about:
+        - Do we want to predict errors at word level or character level?
+            - Maybe predict at char level and show at word level, or maybe something else.
+        - Defining types of errors?
+            - Different types of errors
+            - Considering backspaces and re-attempts
+        - What sort of model to use?
+
+    -> Capturing Errors:
+        Based on the editor I have built I can have following types of errors:
+        - Correct Length:
+            - Incorrect Keys: "abcd " => "acbd "
+
+        - Incorrect Length:
+            - Skipping Keys: "abcd" => "acd"
+            - Incomplete word: "you " => "yo "
+            - Extra char: "you " => "youd "
+
+-> Idea:
+    According to me this model should have 2 components: 
+    - Model:
+        - Which predict where the user is likely to make mistake.
+    - User Embedding (or whatever you wanna call it):
+        - This is user specific information based on their past sessions. 
+        - This gets updated after each typing session completion. This will tell model each person's capabilities and typing pattern information. This will try to store not just 1 session but a history, where past won't be forgotten immediately but present races will get more precedence slowly.
+        - I don't know how to generate this but this felt like the logical thing. 
+
+-> Future Work:
+    - Chat Mode:
+        - Ask user for api keys from groq, sambanova and rather than giving text ask generate a conversational feel for users. This improves writing and typing skills, or maybe you get to this mode only if you do exceptionally well (or say x% better than your your current performance).

@@ -1,0 +1,156 @@
+-> Goal:
+    - To develop a typing platform that allows users not just to practice but guides them to make less mistakes by utilizing ML techniques.
+    - The goal of the ML model will be to present few but precise warnings rather than lots of but incorrect warnings.
+    - The prediction will be done real-time (as current mistake can impact upcoming performance). 
+
+-> Rules of Editor:
+    - Space separates words.
+    - No whitespace character is taken at the start of the word.
+    - User can input (actual word + 1) chars for a given word then UI stops displaying input.
+        - This needs to be done so UI doesn't break for too large input words.
+        ! But should we capture the input chars entered even after Ui doesn't need to display it? I was thinking of sort of a flag which can specify whether this needs to be fixed or not. But the question whether this is helpful or not...
+
+-> Errors:
+    - Word level or Character level?
+        - Character Level:
+            - Makes more sense because when typing which characters I have already typed will impact the probability of error in any upcoming character. 
+            - It gives more control to include more features like ITL (Inter Token Latency, token here is char) 
+            - Can be extremely noisy, because a person can make a typo at random even on keys they never miss. So this could flag too many words. 
+                - But for this maybe we can tune on what confidence score are we displaying the error. For keys that are never missed the confidence score should be lower ultimately and we put a threshold of like `.9`. 
+            - Word Level:
+                - Too coarse.
+        
+        - First task is to capture errors. Any input key that doesn't match the current character is an error but there are few things to think about:
+            - Defining types of errors?
+                - Different types of errors
+                - Correction Loops (backspaces and re-attempts)
+            - What sort of model to use? 
+    
+    ? Displaying Errors:
+        - We will use character level predictions but show them at word level (meaning whole word will be highlighted: not sure about this yet).
+        - We'll use a wavy underline to display characters that are likely to be typed wrong (or the entire word).
+        - Rather than making prediction for entire text we'll predict errors for next 5 words in text at any time.
+    
+        ? Refresh Rate:
+            - This defines how often to call the model to update the prediction in a live typing session.
+            - Doing this too frequently might make UI slower because a lot of characters individually will need to be updated and also it changing UI too frequently at different location will definitely be distracting (like a disco on screen) but doing this too slowly will show the user wrong predictions and won't be warning the user correctly.
+            - We can test to see what strategy works best: after each word (with space), or after a fixed number of characters.
+
+-> Defining Errors:
+    Based on the editor I have built I can have following types of errors:
+    - Correct Length:
+        - Incorrect Keys: "abcd " => "acbd "
+    - Incorrect Length:
+        - Skipping Keys: "abcd" => "acd"
+        - Incomplete word: "you " => "yo " (this cannot be fixed in our version because context jumps to next word then)
+        - Extra char: "you " => "youd " (again if space is entered then user won't be able to go back)
+    - Backspace:
+        - When deletes a wrong character will be considered correct.
+        - When deletes a correct correct will be considered a mistake.
+        - Tab + Backspace:
+            - Correct if there is atleast 1 error.
+            - Else a mistake. 
+
+    ? Error Collection:
+| ----------- | ------------------------------- | -------------------- |
+| Target      | Input                           | Label String         |
+| ----------- | ------------------------------- | -------------------- |
+| abcd        | acbd                            | cwwc                 |
+| abcd        | acd                             | cwws                 |
+| you         | yo                              | ccs                  |
+| you         | yould                           | ccciI                |
+| you         | you[BKSP]u                      | cccwc                |
+| predictions | pridicti[Shift+BKSP]predictions | ccwccccccccccccccccc |
+| ----------- | ------------------------------- | -------------------- |
+            
+    
+
+-> Data:
+    I have downloaded the 136M Keystrokes dataset. 
+    It contains keystroke data of over 168000 users typing 15 sentences each. 
+
+    ----------------------------------
+    CONTENT
+    ----------------------------------
+    
+    - <number>_keystrokes.txt: 
+        the keystroke-by-keystroke log for all test sentences attempted by the user ID = <number>.
+
+    - metadata_participants.txt:
+        demographic data of users and aggregate statistics such as speed and errors
+        
+    ----------------------------------
+    EXPLANATION OF DATA COLUMNS
+    ----------------------------------
+
+    - <number>_keystrokes.txt: 
+    PARTICIPANT_ID			Unique ID of participant
+    TEST_SECTION_ID			Unique ID of the presented sentence
+    SENTENCE				Sentence shown to the user
+    USER_INPUT				Sentence typed by the user after pressing Enter or Next button
+    KEYSTROKE_ID			Unique ID of the keypress 
+    PRESS_TIME				Timestamp of the key down event (in ms) 
+    RELEASE_TIME			Timestamp of the key release event (in ms) 
+    LETTER					The typed letter
+    KEYCODE					The javascript keycode of the pressed key
+
+
+    - metadata_participants.txt:
+    The field/column names are described as follows (see paper for details):
+    PARTICIPANT_ID			Unique ID of participant
+    AGE				
+    GENDER
+    HAS_TAKEN_TYPING_COURSE	Whether the participant has taken a typing course (1) or not (0)
+    COUNTRY			
+    KEYBOARD_LAYOUT			QWERTY, AZERTY or QWERTZ layout of keyboard used
+    NATIVE_LANGUAGE		
+    FINGERS					Choice between 1-2, 3-4, 5-6, 7-8 and 9-10 fingers used for typing
+    TIME_SPENT_TYPING		Number of hours spent typing everyday
+    KEYBOARD_TYPE			Full (desktop), laptop, small physical (e.g on phone) or touch keyboard
+    ERROR_RATE(%)			Uncorrected error rate
+    AVG_WPM_15				Words per minute `  ``averaged over the 15 typed sentences
+    AVG_IKI					Average inter-key interval 
+    ECPC					Error Corrections per Character
+    KSPC					Keystrokes per Character
+    AVG_KEYPRESS			Average Keypress duration
+    ROR						Rollover ratio
+
+
+
+    Note: For some users, Keystrokes are not logged or not displayed correctly. The corresponding javascript keycode is used instead.
+
+
+
+-> Idea:
+    According to me this model should have 2 components:
+    ? Model:
+        - Which predict where the user is likely to make mistake.
+    
+    ? Typing Profiles (Embeddings):
+        - This is user specific vectors representing information based on their past sessions. It can be a vector of length (64 or something, we'll tune this based on empirical results) 
+        - This will be a latent representation based on handcrafted features. 
+        - This will be defined based on various metrics (metrics are to be defined) 
+        - This gets updated after each typing session completion. This will tell model each person's capabilities and typing pattern information. 
+        - This will try to store not just 1 session but a history, where past won't be forgotten immediately but present races will get more precedence slowly. 
+            - Catastrophic Forgetting:
+                - We can scale current session or check how much importance to give it. But Need to think about this more. 
+
+
+-> Challenges:
+    ? Cold Start Strategy:
+        - When user registers first or logs in after 21 days they will be asked to write these 3(we can increase this count) passages (not necessarily same). - Based on these n sessions Typing profiles will be generated for users which will be used to predict errors going forward.
+
+    ? Show Progress to User:
+        - 
+
+
+-> Evaluation:
+    - Evaluation can be straight forward. We can do a live session and do predictions and check how many errors were correctly predicted.
+    - When performing evaluation then the UI won't show the predictions.
+    - The refresh rate will be the same as we'll use in final product.
+    - And we can also use saved sessions, where we'll give the same exact information to user and it will predict errors and we can compare different models on their performance.
+
+
+-> Future Work:
+    - Chat Mode:
+        - Ask user for api keys from groq, sambanova and rather than giving text ask generate a conversational feel for users. This improves writing and typing skills, or maybe you get to this mode only if you do exceptionally well (or say x% better than your your current performance).
