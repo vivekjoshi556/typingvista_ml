@@ -1,14 +1,18 @@
 -> Goal:
     - To develop a typing platform that allows users not just to practice but guides them to make less mistakes by utilizing ML techniques.
+    - We do so by predicting error probability for the next K characters to warn user about where they are more likely to make mistakes.
     - The goal of the ML model will be to present few but precise warnings rather than lots of but incorrect warnings.
     - The prediction will be done real-time (as current mistake can impact upcoming performance). 
 
 -> Rules of Editor:
     - Space separates words.
     - No whitespace character is taken at the start of the word.
-    - User can input (actual word + 1) chars for a given word then UI stops displaying input.
+    - User can input (actual word + OVERSHOOT_LIMIT) chars for a given word then UI stops displaying input.
+        ! OVERSHOOT_LIMIT = 1 (for now, we should look at increasing this limit)
         - This needs to be done so UI doesn't break for too large input words.
-        ! But should we capture the input chars entered even after Ui doesn't need to display it? I was thinking of sort of a flag which can specify whether this needs to be fixed or not. But the question whether this is helpful or not...
+        - For now let's stop logging input to backend as well beyond what is visible on UI.
+            - This is because at that point an error is logged.
+            - UX is predictable, and the model and UI is consistent on what they see.
 
 -> Errors:
     - Word level or Character level?
@@ -33,8 +37,12 @@
     
         ? Refresh Rate:
             - This defines how often to call the model to update the prediction in a live typing session.
-            - Doing this too frequently might make UI slower because a lot of characters individually will need to be updated and also it changing UI too frequently at different location will definitely be distracting (like a disco on screen) but doing this too slowly will show the user wrong predictions and won't be warning the user correctly.
+            - Doing this too frequently might make UI slower because a lot of characters individually will need to be updated. Also changing UI too frequently at different location will definitely be distracting (like a disco on screen) but doing this too slowly will show the user wrong predictions and won't be warning the user correctly.
             - We can test to see what strategy works best: after each word (with space), or after a fixed number of characters.
+            
+            ? Initial Refresh Strategy:
+                - We'll refresh after each space, we'll skip the current word in that case because that is already active
+                - But if there is an error before then we'll trigger the pipeline then.
 
 -> Defining Errors:
     Based on the editor I have built I can have following types of errors:
@@ -44,26 +52,31 @@
         - Skipping Keys: "abcd" => "acd"
         - Incomplete word: "you " => "yo " (this cannot be fixed in our version because context jumps to next word then)
         - Extra char: "you " => "youd " (again if space is entered then user won't be able to go back)
-    - Backspace:
-        - When deletes a wrong character will be considered correct.
-        - When deletes a correct correct will be considered a mistake.
-        - Tab + Backspace:
-            - Correct if there is atleast 1 error.
-            - Else a mistake. 
+    
+    ? Correction Loops (BKSP & Ctrl + BKSP):
+        ? Brute Force:
+            - If the user deletes a correct character then it is a mistakes otherwise it is ok.
+            - Problem is if user pressed other keys corrected after those wrong key then deleting those correct keys will be considered a mistake. Eg.:
+                Prompt: "abcdef"
+                Input so Far: "acbde"
+                So if user goes back to fix "bc" they'll have to delete "de" which will be marked a mistake.
+        
+        ? Intent Based:
+            - When user deletes a Character (BKSP) or entire word (Ctrl + BKSP)
+                - If there is any error in current word so far it will be considered ok.
+                - Else it is a mistake.
 
     ? Error Collection:
-| ----------- | ------------------------------- | -------------------- |
-| Target      | Input                           | Label String         |
-| ----------- | ------------------------------- | -------------------- |
-| abcd        | acbd                            | cwwc                 |
-| abcd        | acd                             | cwws                 |
-| you         | yo                              | ccs                  |
-| you         | yould                           | ccciI                |
-| you         | you[BKSP]u                      | cccwc                |
-| predictions | pridicti[Shift+BKSP]predictions | ccwccccccccccccccccc |
-| ----------- | ------------------------------- | -------------------- |
-            
-    
+        | ----------- | ------------------------------- | -------------------- |
+        | Target      | Input                           | Label String         |
+        | ----------- | ------------------------------- | -------------------- |
+        | abcd        | acbd                            | cwwc                 |
+        | abcd        | acd                             | cwws                 |
+        | you         | yo                              | ccs                  |
+        | you         | yould                           | ccciI                |
+        | you         | you[BKSP]u                      | cccwc                |
+        | predictions | pridicti[Shift+BKSP]predictions | ccwccccccccccccccccc |
+        | ----------- | ------------------------------- | -------------------- |
 
 -> Data:
     I have downloaded the 136M Keystrokes dataset. 
@@ -119,8 +132,6 @@
 
     Note: For some users, Keystrokes are not logged or not displayed correctly. The corresponding javascript keycode is used instead.
 
-
-
 -> Idea:
     According to me this model should have 2 components:
     ? Model:
@@ -135,7 +146,6 @@
             - Catastrophic Forgetting:
                 - We can scale current session or check how much importance to give it. But Need to think about this more. 
 
-
 -> Challenges:
     ? Cold Start Strategy:
         - When user registers first or logs in after 21 days they will be asked to write these 3(we can increase this count) passages (not necessarily same). - Based on these n sessions Typing profiles will be generated for users which will be used to predict errors going forward.
@@ -143,13 +153,14 @@
     ? Show Progress to User:
         - 
 
-
 -> Evaluation:
     - Evaluation can be straight forward. We can do a live session and do predictions and check how many errors were correctly predicted.
     - When performing evaluation then the UI won't show the predictions.
     - The refresh rate will be the same as we'll use in final product.
     - And we can also use saved sessions, where we'll give the same exact information to user and it will predict errors and we can compare different models on their performance.
 
+    ? Success:
+        - predict >= 60% of actual errors with <= 5% false warnings.
 
 -> Future Work:
     - Chat Mode:
